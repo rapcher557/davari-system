@@ -205,6 +205,18 @@ async function judge(job: any, progress: (s: string) => Promise<void>) {
     return { answers, build_ms: c.ms };
   });
 }
+async function laboratory(job:any){
+  let result:any={v:"IE"};
+  try{
+    await withVM(false,async box=>{
+      const c=await build(box,{"solution.cpp":job.source});
+      if(c.v!=="OK"){result={v:"CE",message:c.message||c.v};return}
+      const r=await run(box,job.stdin,2500,256);
+      result={v:r.v,ms:r.ms,kb:r.kb,output:Buffer.from(r.output.slice(0,32000)).toString("base64"),encoding:"base64",truncated:r.output.length>32000};
+    });
+  }catch{console.warn("Lab unavailable")}
+  await api("labresult",{ref:job.ref,lease:job.lease,result});
+}
 async function processJob(job: any) {
   const lease = { id: job.id, lease: job.lease };
   let stage = "Preparing",
@@ -272,10 +284,10 @@ async function main() {
   let idle = 2;
   while (!stop) {
     try {
-      const { job } = await api("claim");
+      const { job } = await api("claim",{lab:true});
       if (job) {
         state = "busy";
-        await processJob(job);
+        if(job.lab)await laboratory(job);else await processJob(job);
         state = "polling";
         idle = 2;
         continue;

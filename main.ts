@@ -250,7 +250,9 @@ async function main() {
     state = "connected";
     return;
   }
-  if (!env.RAILWAY_TOKEN) throw Error("Project token required");
+  if (!env.RAILWAY_TOKEN && !env.RAILWAY_API_TOKEN) {
+    throw Error("Railway authentication token required");
+  }
   if (mode === "prepare") {
     await withVM(true, async (box) => {
       await exec(

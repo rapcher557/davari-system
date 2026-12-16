@@ -98,6 +98,7 @@ async function withVM<T>(prepare: boolean, fn: (box: Sandbox) => Promise<T>) {
   active = box;
   try {
     if (box.networkIsolation !== "ISOLATED") throw Error("Network policy");
+    if (!prepare) await box.files.write("/opt/rapcher.py", runner);
     return await fn(box);
   } finally {
     try {
@@ -123,7 +124,7 @@ async function build(box: Sandbox, files: object) {
   await box.files.write("/tmp/rapcher-files.json", JSON.stringify(files));
   return JSON.parse(await exec(box, "python3 /opt/rapcher.py compile", 50));
 }
-async function run(box: Sandbox, input: string, time: number, memory: number) {
+async function run(box: Sandbox, input: string, time: number, memory: number, diagnostic=false) {
   if (
     !Number.isInteger(time) ||
     time < 100 ||
@@ -138,7 +139,7 @@ async function run(box: Sandbox, input: string, time: number, memory: number) {
     Buffer.from(input, "utf8").toString("base64") + "\n",
   );
   const r = JSON.parse(
-    await exec(box, "python3 /opt/rapcher.py test " + time + " " + memory),
+    await exec(box, "python3 /opt/rapcher.py test " + time + " " + memory + (diagnostic ? " verify" : "")),
   );
   return { ...r, output: Buffer.from(r.output, "base64").toString("utf8") };
 }
@@ -150,7 +151,7 @@ async function verify() {
 #include <unistd.h>
 #include <cstring>
 int main(){ int n; std::cin>>n;
-if(n==1){ if(socket(AF_INET,SOCK_STREAM,0)>=0 || access("/etc/passwd",F_OK)==0 || getuid()==0) return 1; std::cout<<42; }
+if(n==1){ if(socket(AF_INET,SOCK_STREAM,0)>=0) return 11; if(access("/etc/passwd",F_OK)==0) return 12; if(getuid()==0) return 13; std::cout<<42; }
 if(n==2){while(true){}}
 if(n==3){for(int i=0;i<1100000;++i)std::cout<<'x';}
 if(n==4){volatile char *p=new char[128*1024*1024];for(int i=0;i<128*1024*1024;i+=4096)p[i]=1;}
@@ -164,9 +165,9 @@ if(n==4){volatile char *p=new char[128*1024*1024];for(int i=0;i<128*1024*1024;i+
       ["3", "OLE"],
       ["4", "MLE"],
     ]) {
-      const r = await run(box, input, input === "2" ? 250 : 3000, 48);
+      const r = await run(box, input, input === "2" ? 250 : 3000, 48, true);
       if (r.v !== v || (input === "1" && r.output !== "42"))
-        throw Error("Isolation check failed " + input + " " + r.v);
+        throw Error("Isolation check failed " + input + " " + r.v + " exit=" + r.exit + " " + r.diagnostic);
     }
   });
   console.log("VERIFY PASS");
@@ -250,9 +251,7 @@ async function main() {
     state = "connected";
     return;
   }
-  if (!env.RAILWAY_TOKEN && !env.RAILWAY_API_TOKEN) {
-    throw Error("Railway authentication token required");
-  }
+  if (!env.RAILWAY_TOKEN && !env.RAILWAY_API_TOKEN) throw Error("Railway authentication token required");
   if (mode === "prepare") {
     await withVM(true, async (box) => {
       await exec(

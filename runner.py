@@ -20,7 +20,8 @@ def secfilter(build,fd):
     lib.seccomp_init.restype=C.c_void_p
     ctx=C.c_void_p(lib.seccomp_init(0x00050000 | errno.EPERM))
     require(ctx.value)
-    allowed="""read write readv writev close fstat newfstatat statx lseek pread64
+    # Bubblewrap's PID 1 uses the same filter to reap the initial child.
+    allowed="""wait4 waitid read write readv writev close fstat newfstatat statx lseek pread64
     mmap mprotect munmap brk rt_sigaction rt_sigprocmask rt_sigreturn sigaltstack
     set_tid_address set_robust_list arch_prctl rseq prlimit64 getrandom getpid gettid
     getuid geteuid getgid getegid futex clock_gettime gettimeofday time clock_nanosleep
@@ -92,12 +93,12 @@ def run(cmd,build,raw,ms,mb):
             except OSError: time.sleep(.01)
         stdout.seek(0);stderr.seek(0)
         data=stdout.read(limit+1);err=stderr.read(limit+1)
-        if build and err.startswith(b'bwrap:'):raise RuntimeError('bwrap setup failed: '+err[:200].decode(errors='replace'))
+        if err.startswith(b'bwrap:') and p.returncode and (build or 'verify' in sys.argv):raise RuntimeError('bwrap setup failed: '+err[:200].decode(errors='replace'))
         if oom:reason='MLE'
         elif cpu>ms:reason='TLE'
         elif max(len(data),len(err))>limit:reason='OLE'
         elif p.returncode and not reason:reason='RE'
-        return {'v':reason or 'OK','ms':cpu,'kb':peak,'output':base64.b64encode(data).decode() if not reason else ''},err
+        return {'exit':p.returncode,'v':reason or 'OK','ms':cpu,'kb':peak,'output':base64.b64encode(data).decode() if not reason else ''},err
 if sys.argv[1]=='compile':
     files=json.load(open('/tmp/rapcher-files.json'))
     for k,v in files.items():
@@ -112,5 +113,6 @@ if sys.argv[1]=='compile':
     print(json.dumps({'v':r['v'],'ms':r['ms'],'message':e[:2800].decode('utf8','replace')}))
 elif sys.argv[1]=='test':
     raw=base64.b64decode(Path('/tmp/rapcher-stdin').read_bytes())
-    r,_=run(['/answer'],False,raw,int(sys.argv[2]),int(sys.argv[3]))
+    r,err=run(['/answer'],False,raw,int(sys.argv[2]),int(sys.argv[3]))
+    if 'verify' in sys.argv: r['diagnostic']=err[:250].decode('utf8','replace')
     print(json.dumps(r))

@@ -62,7 +62,12 @@ function unzip(
         z.on("error", fail)
           .on("end", () => resolve(files))
           .on("entry", (e) => {
-            const n = e.fileName,
+            const n =
+                allowed.length === 1 &&
+                allowed[0].endsWith(".cpp") &&
+                /^[^/\\\x00]+\.cpp$/iu.test(e.fileName)
+                  ? allowed[0]
+                  : e.fileName,
               mode = (e.externalFileAttributes >>> 16) & 0xf000;
             if (
               (mode && mode !== 0x8000) ||
@@ -131,6 +136,21 @@ export async function assemble(j: any) {
   }
   for (const k of allowed)
     check(typeof files[k] === "string" && !files[k].includes("\0"));
+  // Only rename the entry point within student translation units.
+  if (s.driver && (j.kind === "function" || j.kind === "class")) {
+    for (const [index, k] of allowed.entries()) {
+      if (!k.endsWith(".cpp")) continue;
+      const body = files[k].replace(/^\uFEFF/, "");
+      files[k] =
+        "#define main nit_unused_main_" +
+        index +
+        '\n#line 1 "' +
+        k +
+        '"\n' +
+        body +
+        "\n#undef main\n";
+    }
+  }
   Object.assign(files, s.headers ?? {});
   if (s.driver) files["judge_driver.cpp"] = s.driver;
   check(Object.keys(files).some((n) => n.endsWith(".cpp")));
